@@ -2,43 +2,45 @@
 # MAGIC %md
 # MAGIC # Aura Private Link without private DNS zones: `/etc/hosts` init script
 # MAGIC
-# MAGIC Builds a cluster-scoped init script that pins the Aura hostnames to the private endpoint
-# MAGIC IP in `/etc/hosts` on every node, driver and workers. Use it in place of the private DNS
-# MAGIC zones. It replaces Steps 5 and 6 and the routing-host records in
-# MAGIC `docs/setup-private-link-manual.md`. Run it on a classic cluster in the VNet-injected
-# MAGIC workspace.
+# MAGIC Prepares a classic cluster to run `scripts/aura-hosts.sh`, a cluster-scoped init script that
+# MAGIC pins the Aura hostnames to the private endpoint IP in `/etc/hosts` on every node, driver
+# MAGIC and workers. Use it in place of the private DNS zones. It replaces Steps 5 and 6 and the
+# MAGIC routing-host records in `docs/setup-private-link-manual.md`. Run it on a classic cluster
+# MAGIC in the VNet-injected workspace.
+# MAGIC
+# MAGIC The script has no values of its own. It reads the endpoint IP from the cluster environment
+# MAGIC variable `AURA_PE_IP` and the host names from `AURA_HOSTS`. This notebook works out both
+# MAGIC values and prints them.
 # MAGIC
 # MAGIC **Prerequisites**
 # MAGIC - The private endpoint exists and is approved in the Aura console. You know its IP.
 # MAGIC - The Databricks secret scope `neo4j` holds the keys `uri`, `username`, and `password`.
 # MAGIC   An optional `database` key overrides the default database `neo4j`.
-# MAGIC - Dedicated access mode can run an init script from workspace files. Standard access mode
-# MAGIC   cannot. It needs a `/Volumes/...` path that an admin has added to the init script
-# MAGIC   allowlist.
+# MAGIC - The cluster uses dedicated access mode. Standard access mode blocks port 7687 to an
+# MAGIC   endpoint inside the workspace VNet. On DBR 19 and above, it also hides custom
+# MAGIC   environment variables from init scripts.
+# MAGIC - `scripts/aura-hosts.sh` is uploaded to a Unity Catalog volume.
 # MAGIC
 # MAGIC **What it does**
 # MAGIC 1. Pins the instance host to the endpoint IP inside this notebook's Python process only,
 # MAGIC    connects over Bolt+TLS, and reads the routing table to find every routing host.
-# MAGIC 2. Writes `aura-hosts.sh` with the instance host and the routing hosts.
+# MAGIC 2. Prints the `AURA_PE_IP` and `AURA_HOSTS` lines to add to the cluster, and says whether
+# MAGIC    the cluster already has them.
 # MAGIC 3. Checks whether this cluster already resolves every host to the endpoint IP, on the
 # MAGIC    driver and on the workers.
 # MAGIC
-# MAGIC **First run:** The last cell reports `NOT ACTIVE YET`. Attach the script to the cluster,
-# MAGIC restart it, and run this notebook again. The last cell then reports `OK`, and notebooks
-# MAGIC `01` to `04` run with `use_resolver` set to `false`.
+# MAGIC **First run:** The last cell reports `NOT ACTIVE YET`. Add the environment variables and
+# MAGIC the init script to the cluster, restart it, and run this notebook again. The last cell then
+# MAGIC reports `OK`, and notebooks `01` to `04` run with `use_resolver` set to `false`.
 # MAGIC
 # MAGIC **Widgets**
 # MAGIC - `pe_ip`: Required. The private endpoint IP, from `private_link.py status` or the
 # MAGIC   endpoint NIC in the Azure portal.
-# MAGIC - `init_script_path`: Where to write the script. A `/Volumes/...` path works on both
-# MAGIC   access modes. A `/Workspace/...` path works on dedicated access mode only. Blank means
-# MAGIC   `/Workspace/Users/<you>/neo4j-privatelink-pl/aura-hosts.sh`, so standard access mode
-# MAGIC   must set a volume path.
 # MAGIC - `extra_hosts`: Optional. Comma-separated host names to add to the routing hosts found.
 
 # COMMAND ----------
 
-# MAGIC %pip install --quiet "neo4j==5.*" "databricks-sdk>=0.30"
+# MAGIC %pip install --quiet "neo4j==5.*"
 # MAGIC dbutils.library.restartPython()
 
 # COMMAND ----------
@@ -52,7 +54,6 @@ import re
 from urllib.parse import urlparse
 
 dbutils.widgets.text("pe_ip", "")
-dbutils.widgets.text("init_script_path", "")
 dbutils.widgets.text("extra_hosts", "")
 
 SECRET_SCOPE = "neo4j"
@@ -155,7 +156,9 @@ try:
 except OSError as exc:
     raise RuntimeError(
         f"ERROR: cannot reach {PE_IP}:{PORT}. Check that the endpoint is approved in the Aura "
-        "console, that pe_ip is the endpoint NIC IP, and that no NSG rule blocks port 7687."
+        "console, that pe_ip is the endpoint NIC IP, and that no NSG rule blocks port 7687. "
+        "Standard access mode also blocks this port to an endpoint inside the workspace VNet, "
+        "so use dedicated access mode."
     ) from exc
 
 try:
@@ -192,96 +195,35 @@ for name in ALL_HOSTS:
 
 # COMMAND ----------
 
-# MAGIC %md ## 3. Write the init script
+# MAGIC %md
+# MAGIC ## 3. Cluster environment variables for the init script
+# MAGIC
+# MAGIC `scripts/aura-hosts.sh` reads these two values at every cluster start. The cell also reads
+# MAGIC the values this cluster has now, so the last cell can say what to change.
 
 # COMMAND ----------
 
-import io
-import posixpath
+import os
 
-from databricks.sdk import WorkspaceClient
-from databricks.sdk.errors import DatabricksError
-from databricks.sdk.service.workspace import ImportFormat
+ENV_LINES = [f"AURA_PE_IP={PE_IP}", f"AURA_HOSTS={','.join(ALL_HOSTS)}"]
 
-STANDARD_ACCESS_MODES = {"USER_ISOLATION", "DATA_SECURITY_MODE_STANDARD"}
-
-
-def build_init_script(pe_ip: str, hosts: list[str]) -> str:
-    """Return a bash init script that maps each host to pe_ip in /etc/hosts."""
-    lines = [
-        "#!/bin/bash",
-        "# Generated by pl-notebooks/00_hosts_init_script. Pins the Aura hostnames to the",
-        "# Private Link endpoint IP on every cluster node. Run the notebook again to regenerate.",
-        "set -euo pipefail",
-        "",
-        f'PE_IP="{pe_ip}"',
-        "HOSTS=(",
-        *(f'  "{h}"' for h in hosts),
-        ")",
-        "",
-        'for h in "${HOSTS[@]}"; do',
-        "  # Drop any earlier entry for this host. Rewrite in place with cat, because",
-        "  # /etc/hosts can be a bind mount that sed -i and mv cannot replace.",
-        "  awk -v h=\"$h\" '{for (i = 2; i <= NF; i++) if ($i == h) next} {print}' \\",
-        "    /etc/hosts > /tmp/aura-hosts.tmp",
-        "  cat /tmp/aura-hosts.tmp > /etc/hosts",
-        '  echo "$PE_IP $h" >> /etc/hosts',
-        "done",
-        "rm -f /tmp/aura-hosts.tmp",
-        "",
-    ]
-    return "\n".join(lines)
-
-
-def upload_init_script(client: WorkspaceClient, path: str, content: str) -> None:
-    """Write content to a /Workspace/... or /Volumes/... path, replacing any old copy."""
-    data = io.BytesIO(content.encode())
-    if path.startswith("/Volumes/"):
-        client.files.create_directory(posixpath.dirname(path))
-        client.files.upload(path, data, overwrite=True)
-    elif path.startswith("/Workspace/"):
-        api_path = path.removeprefix("/Workspace")
-        client.workspace.mkdirs(posixpath.dirname(api_path))
-        client.workspace.upload(api_path, data, format=ImportFormat.AUTO, overwrite=True)
-    else:
-        raise ValueError(
-            f"ERROR: init_script_path '{path}' must start with /Workspace/ or /Volumes/."
-        )
-
-
-def cluster_access_mode(client: WorkspaceClient) -> str | None:
-    """Return this cluster's access mode, or None when it cannot be read."""
-    cluster_id = spark.conf.get("spark.databricks.clusterUsageTags.clusterId", None)
-    if not cluster_id:
-        print("WARN: cannot read this cluster's ID, so the access mode check is skipped.")
-        return None
-    try:
-        mode = client.clusters.get(cluster_id).data_security_mode
-    except DatabricksError as exc:
-        print(f"WARN: cannot read this cluster's access mode, so the check is skipped: {exc}")
-        return None
-    return mode.value if mode else None
-
-
-w = WorkspaceClient()
-ACCESS_MODE = cluster_access_mode(w)
-IS_STANDARD = ACCESS_MODE in STANDARD_ACCESS_MODES
-INIT_SCRIPT_PATH = dbutils.widgets.get("init_script_path").strip() or (
-    f"/Workspace/Users/{w.current_user.me().user_name}/neo4j-privatelink-pl/aura-hosts.sh"
-)
-print(f"Access mode   : {ACCESS_MODE or '(unknown)'}")
-if IS_STANDARD and INIT_SCRIPT_PATH.startswith("/Workspace/"):
-    raise ValueError(
-        "ERROR: this cluster uses standard access mode, which cannot run init scripts from "
-        "workspace files. Set init_script_path to a /Volumes/<catalog>/<schema>/<volume>/... "
-        "path, and ask an admin to add that path to the init script allowlist."
+current_ip = os.environ.get("AURA_PE_IP", "").strip()
+current_hosts = {
+    h.strip().lower() for h in os.environ.get("AURA_HOSTS", "").split(",") if h.strip()
+}
+if not current_ip and not current_hosts:
+    ENV_STATE = "This cluster has no AURA_PE_IP or AURA_HOSTS variables yet."
+elif current_ip != PE_IP or not current_hosts >= set(ALL_HOSTS):
+    ENV_STATE = (
+        "This cluster's AURA_PE_IP or AURA_HOSTS differ from the lines above. "
+        "Aura may have added a routing host, or the endpoint IP changed."
     )
+else:
+    ENV_STATE = ""
 
-init_script = build_init_script(PE_IP, ALL_HOSTS)
-upload_init_script(w, INIT_SCRIPT_PATH, init_script)
-
-print(f"Wrote {INIT_SCRIPT_PATH}:\n")
-print(init_script)
+print("Environment variables for the cluster:\n")
+print("\n".join(f"  {line}" for line in ENV_LINES))
+print(f"\n{ENV_STATE or 'This cluster already has these values.'}")
 
 # COMMAND ----------
 
@@ -342,23 +284,21 @@ for node, name, ips in sorted(answers):
     print(f"{status}  {node:<40} {name}  {ips or 'does not resolve'}")
 
 if wrong:
-    source = "Volume" if INIT_SCRIPT_PATH.startswith("/Volumes/") else "Workspace"
-    steps = [
-        f"NOT ACTIVE YET: {len(wrong)} answer(s) are not {PE_IP}. To turn the script on:",
-        "  1. Open Compute, select this cluster, and click Edit.",
-        f"  2. Under Advanced, open Init scripts. Add this path as a {source} script:",
-        f"       {INIT_SCRIPT_PATH}",
-        "  3. Confirm and restart the cluster, then run this notebook again.",
-    ]
-    if IS_STANDARD:
-        steps.append(
-            "On standard access mode, an admin must first add the path to the init script "
-            "allowlist."
-        )
-    steps.append(
-        "If the cluster already has the script, it predates a routing host found above. "
-        "Restart the cluster so it runs the new version."
+    reason = ENV_STATE or (
+        "The environment variables are current, so the init script did not run. "
+        "Check that it is attached under Init scripts."
     )
+    steps = [
+        f"NOT ACTIVE YET: {len(wrong)} answer(s) are not {PE_IP}. {reason}",
+        "To turn the script on:",
+        "  1. Upload scripts/aura-hosts.sh to a Unity Catalog volume, if you have not.",
+        "  2. Open Compute, select this cluster, and click Edit.",
+        "  3. Under Advanced, open Spark. Add these lines to Environment variables:",
+        *(f"       {line}" for line in ENV_LINES),
+        "  4. Under Advanced, open Init scripts. Add the script as a Volume script, such as:",
+        "       /Volumes/<catalog>/<schema>/<volume>/aura-hosts.sh",
+        "  5. Confirm and restart the cluster, then run this notebook again.",
+    ]
     print("\n" + "\n".join(steps))
 else:
     print(

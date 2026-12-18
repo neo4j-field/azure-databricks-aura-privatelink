@@ -332,6 +332,8 @@ Open the `neo4j-privatelink-pl` folder in the workspace to see the notebooks.
 
 Create a classic compute in your Databricks workspace. The notebooks must run on classic compute, because only classic compute runs in your VNet. Serverless compute does not, so it cannot reach the private endpoint.
 
+Set **Access mode** to **Dedicated**. Standard access mode allows connections to addresses inside the workspace VNet only on ports 53, 80, 443, and 5432. The private endpoint sits in a subnet of the workspace VNet, so standard access mode blocks Bolt on port 7687. Microsoft's workaround is an endpoint in a peered VNet outside the workspace CIDR range. See [Standard compute requirements and limitations](https://learn.microsoft.com/en-us/azure/databricks/compute/standard-limitations).
+
 > **Restart running clusters after DNS changes.** A cluster that resolved the host before the record existed can keep the public answer cached. Restart it after you create or change any A record or zone link.
 
 ### Run the validation notebook
@@ -340,7 +342,7 @@ Run the notebooks in the workspace, not from the CLI. Attach each one to your ru
 
 | Notebook | What it checks | Widgets |
 |----------|----------------|---------|
-| [`00_hosts_init_script`](../pl-notebooks/00_hosts_init_script.py) | Only for [the /etc/hosts path](#use-etchosts-instead-of-private-dns-zones): it writes the init script and checks every node | `pe_ip`, `init_script_path`, `extra_hosts` |
+| [`00_hosts_init_script`](../pl-notebooks/00_hosts_init_script.py) | Only for [the /etc/hosts path](#use-etchosts-instead-of-private-dns-zones): it finds the init script's values and checks every node | `pe_ip`, `extra_hosts` |
 | [`01_validate_connectivity`](../pl-notebooks/01_validate_connectivity.py) | DNS, the Bolt port, routing hosts, and a Bolt query | `expected_pe_ip`, `use_resolver` |
 | [`02_delta_to_neo4j`](../pl-notebooks/02_delta_to_neo4j.py) | A Delta table round trip | `use_resolver` |
 | [`03_push_pull_demo`](../pl-notebooks/03_push_pull_demo.py) | A 20-row push and an aggregate pull | `use_resolver` |
@@ -470,7 +472,7 @@ Disable public access only after validation succeeds. Doing it earlier can lock 
    uv run scripts/databricks_vnet_workspace.py down
    ```
 
-3. If you used the `/etc/hosts` path, delete `aura-hosts.sh`. If you kept a cluster, remove the init script from it first. Otherwise that cluster keeps pinning the hostnames to an endpoint that no longer exists.
+3. If you used the `/etc/hosts` path, delete `aura-hosts.sh` from the volume. If you kept a cluster, first remove the init script and the `AURA_PE_IP` and `AURA_HOSTS` variables from it. Otherwise that cluster keeps pinning the hostnames to an endpoint that no longer exists.
 4. Remove the private endpoint and the private DNS zone. If you used the script, `uv run scripts/private_link.py destroy` removes them. By hand, follow [Teardown: Private Link, manual](operations/teardown.md#private-link-manual).
 5. **In the Aura console:** Remove the orphaned approval, as in the [Aura-side cleanup](operations/teardown.md#aura-side-cleanup-manual-no-api).
 
@@ -661,65 +663,61 @@ Python, the JVM, and `getent` read `/etc/hosts` before they ask DNS. The noteboo
 This path has limits:
 
 - **Databricks only:** The entries exist only on clusters that run the script. VMs, AKS, and Data Factory in the VNet still resolve the public address.
-- **Fixed IP:** The script holds the endpoint IP. If you [recreate the endpoint](#recreate-a-rejected-or-disconnected-endpoint) and it gets a new IP, run notebook `00` again and restart every cluster that uses the script.
+- **Fixed IP:** Each cluster holds the endpoint IP in its `AURA_PE_IP` variable. If you [recreate the endpoint](#recreate-a-rejected-or-disconnected-endpoint) and it gets a new IP, update `AURA_PE_IP` on every cluster that uses the script and restart it.
 - **One entry per host:** `/etc/hosts` has no wildcards. Each routing host needs its own line, the same as with DNS records.
 - **No zone checks:** `scripts/validate-dns.py` and `private_link.py verify` read the private DNS zones, so their DNS results do not apply. Notebook `00` and notebook `01` are the checks for this path.
 
 Use an init script, not a `%sh` cell in a notebook. A `%sh` cell changes only the driver, and notebook `02` also connects from the workers. A cluster restart also resets `/etc/hosts`. An init script runs as root on every node at every start, including workers that autoscaling adds later.
 
-Where the script can live depends on the cluster's access mode:
+The cluster must use dedicated access mode. Standard access mode does not work for this path:
 
-- **Dedicated access mode:** The script can be a workspace file under `/Workspace/...` or a file in a Unity Catalog volume under `/Volumes/...`.
-- **Standard access mode:** The script must be in a Unity Catalog volume. Standard access mode does not run init scripts from workspace files. An admin must also add the volume path to the init script allowlist. See [Allowlist libraries and init scripts on compute with standard access mode](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/allowlist).
+- **Port 7687:** Standard access mode blocks Bolt to the endpoint on any path. [Create a classic cluster](#create-a-classic-cluster) explains why.
+- **Environment variables:** On DBR 19 and above, standard access mode does not pass custom environment variables to init scripts. The script reads its values from them.
 
-#### Generate the init script with notebook 00
+#### How the script gets its values
 
-Notebook [`00_hosts_init_script`](../pl-notebooks/00_hosts_init_script.py) builds the script for you:
+The init script is [`scripts/aura-hosts.sh`](../scripts/aura-hosts.sh). It has no values of its own. At every cluster start it reads two cluster environment variables:
+
+- `AURA_PE_IP`: The private endpoint IP.
+- `AURA_HOSTS`: A comma-separated list of the instance host and every routing host.
+
+You upload the script once. A new routing host or a new endpoint IP changes only the variables.
+
+For each host, the script removes any earlier line for that host and then adds the current one, so it is safe to run on every start. It rewrites the file with `cat`, not `sed -i` or `mv`. `/etc/hosts` can be a bind mount, and those commands try to replace the file, which a bind mount does not allow.
+
+If a variable is missing or holds a bad value, the script exits with an error. The cluster then fails to start instead of resolving the public address.
+
+#### Set up the cluster with notebook 00
+
+Notebook [`00_hosts_init_script`](../pl-notebooks/00_hosts_init_script.py) works out the two values for you:
 
 1. It connects to Aura through the endpoint IP and reads the routing table, so it finds every routing host. It pins the instance host to the IP only inside its own Python process, so no DNS record or hosts entry has to exist yet.
-2. It writes `aura-hosts.sh` with the instance host, the routing hosts, and any hosts in the `extra_hosts` widget.
+2. It prints the `AURA_PE_IP` and `AURA_HOSTS` lines, with any hosts from the `extra_hosts` widget added. It also says whether the cluster already has them.
 3. It resolves every host on the driver and on the workers, and it reports whether each answer is the endpoint IP.
 
 Create and approve the endpoint with Steps 1 to 4 of Option B. If you use `scripts/private_link.py`, run `create` and then `status --wait` instead of `run`, because `run` also builds the DNS zone. Then follow these steps:
 
-1. [Create the Neo4j secret scope](#create-the-neo4j-secret-scope), [upload the notebooks](#upload-the-notebooks), and [create a classic cluster](#create-a-classic-cluster).
-2. Open notebook `00_hosts_init_script` and attach it to the cluster.
-3. Set `pe_ip` to the value of `$PE_IP`, as in [Read the endpoint IP and VNet ID](#read-the-endpoint-ip-and-vnet-id).
-4. Set `init_script_path`. On dedicated access mode, you can leave it blank to write the script to `/Workspace/Users/<you>/neo4j-privatelink-pl/aura-hosts.sh`. On standard access mode, set a volume path such as `/Volumes/<catalog>/<schema>/<volume>/aura-hosts.sh`. The notebook reads the access mode and stops with an error if a standard access mode cluster gets a workspace path.
-5. Click **Run all**. The first run reports `NOT ACTIVE YET`, because the cluster does not run the script yet.
-6. Open **Compute**, select the cluster, and click **Edit**. Under **Advanced**, open **Init scripts** and add the path that the notebook printed. Choose **Workspace** for a `/Workspace/...` path or **Volume** for a `/Volumes/...` path.
-7. Confirm and restart the cluster.
-8. Run notebook `00` again. It must report `OK` for every node and host. It also prints the worker nodes its check job reached. If that list is shorter than the cluster's worker count, run the notebook again.
-9. Run notebooks `01` to `04` with `use_resolver` set to `false`, as in [Run the validation notebook](#run-the-validation-notebook).
+1. [Create the Neo4j secret scope](#create-the-neo4j-secret-scope), [upload the notebooks](#upload-the-notebooks), and [create a classic cluster](#create-a-classic-cluster) with dedicated access mode.
+2. Upload `scripts/aura-hosts.sh` to a Unity Catalog volume. In Catalog Explorer, open the volume and click **Upload to this volume**, or use the CLI:
 
-If notebook `01` later fails on a routing host, Aura has advertised a new one. Run notebook `00` again to regenerate the script, then restart the cluster. The `add-routing-host` command that notebook `01` prints applies only to the private DNS zone path.
+   ```bash
+   databricks --profile "$WORKSPACE_PROFILE" fs cp scripts/aura-hosts.sh \
+     dbfs:/Volumes/<catalog>/<schema>/<volume>/aura-hosts.sh --overwrite
+   ```
 
-#### What the script contains
+   Init scripts in volumes need DBR 13.3 LTS or above. The cluster reads the script as its assigned principal, a user, group, or service principal. That principal needs `READ VOLUME` on the volume, plus `USE CATALOG` and `USE SCHEMA` on its catalog and schema.
+3. Open notebook `00_hosts_init_script` and attach it to the cluster.
+4. Set `pe_ip` to the value of `$PE_IP`, as in [Read the endpoint IP and VNet ID](#read-the-endpoint-ip-and-vnet-id).
+5. Click **Run all**. Step 3 of the notebook prints the `AURA_PE_IP` and `AURA_HOSTS` lines. The first run reports `NOT ACTIVE YET`, because the cluster does not run the script yet.
+6. Open **Compute**, select the cluster, and click **Edit**. Under **Advanced**, open **Spark** and add both lines to **Environment variables**.
+7. Under **Advanced**, open **Init scripts**. Choose **Volume** and add the path of `aura-hosts.sh`, such as `/Volumes/<catalog>/<schema>/<volume>/aura-hosts.sh`.
+8. Confirm and restart the cluster.
+9. Run notebook `00` again. It must report `OK` for every node and host. It also prints the worker nodes its check job reached. If that list is shorter than the cluster's worker count, run the notebook again.
+10. Run notebooks `01` to `04` with `use_resolver` set to `false`, as in [Run the validation notebook](#run-the-validation-notebook).
 
-Notebook `00` generates a script like this one:
+If notebook `01` later fails on a routing host, Aura has advertised a new one. Run notebook `00` again, copy its new `AURA_HOSTS` line into the cluster's environment variables, and restart the cluster. The script itself does not change. The `add-routing-host` command that notebook `01` prints applies only to the private DNS zone path.
 
-```bash
-#!/bin/bash
-set -euo pipefail
-
-PE_IP="10.0.1.4"
-HOSTS=(
-  "<aura-instance-id>.databases.neo4j.io"
-  "p-<aura-instance-id>-<suffix>.<orch>.neo4j.io"
-)
-
-for h in "${HOSTS[@]}"; do
-  awk -v h="$h" '{for (i = 2; i <= NF; i++) if ($i == h) next} {print}' \
-    /etc/hosts > /tmp/aura-hosts.tmp
-  cat /tmp/aura-hosts.tmp > /etc/hosts
-  echo "$PE_IP $h" >> /etc/hosts
-done
-rm -f /tmp/aura-hosts.tmp
-```
-
-For each host, the script removes any earlier line for that host and then adds the current one, so it is safe to run on every start. It rewrites the file with `cat`, not `sed -i` or `mv`. `/etc/hosts` can be a bind mount, and those commands try to replace the file, which a bind mount does not allow.
-
-To write the script by hand instead, copy [`scripts/aura-hosts.example.sh`](../scripts/aura-hosts.example.sh), set `PE_IP`, and list each host. The example stops with an error while a placeholder is left, so a cluster that runs it unedited fails to start instead of resolving the public address. To get the host list, run notebook `00` and copy the lines under `Hosts to pin`. Notebook `01` cannot list the routing hosts until the instance host already resolves. Upload the file to the workspace or a volume and attach it as in step 6.
+You can also write the two lines by hand. `AURA_HOSTS` must list the instance host and every routing host. Notebook `01` cannot list the routing hosts until the instance host already resolves, so notebook `00` is the easier way to find them.
 
 If an init script exits with an error, the cluster fails to start. To see why, turn on cluster log delivery and read the init script log. See [Init script logging](https://learn.microsoft.com/en-us/azure/databricks/init-scripts/logs).
 

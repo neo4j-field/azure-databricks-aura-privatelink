@@ -13,7 +13,7 @@
 # MAGIC - The Databricks secret scope `neo4j` holds the keys `uri`, `username`, and `password`.
 # MAGIC   An optional `database` key overrides the default database `neo4j`.
 # MAGIC - Dedicated access mode can run an init script from workspace files. Standard access mode
-# MAGIC   cannot: it needs a `/Volumes/...` path that an admin has added to the init script
+# MAGIC   cannot. It needs a `/Volumes/...` path that an admin has added to the init script
 # MAGIC   allowlist.
 # MAGIC
 # MAGIC **What it does**
@@ -23,7 +23,7 @@
 # MAGIC 3. Checks whether this cluster already resolves every host to the endpoint IP, on the
 # MAGIC    driver and on the workers.
 # MAGIC
-# MAGIC **First run:** the last cell reports `NOT ACTIVE YET`. Attach the script to the cluster,
+# MAGIC **First run:** The last cell reports `NOT ACTIVE YET`. Attach the script to the cluster,
 # MAGIC restart it, and run this notebook again. The last cell then reports `OK`, and notebooks
 # MAGIC `01` to `04` run with `use_resolver` set to `false`.
 # MAGIC

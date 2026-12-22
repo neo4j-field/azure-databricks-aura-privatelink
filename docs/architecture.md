@@ -20,6 +20,8 @@ An NCC is an **account-level, region-scoped** object that:
 - Attaches to one or more workspaces in the same region
 - Manages DNS routing for the private endpoints from inside the serverless compute plane
 
+An NCC can also hold a **Private Network Gateway**, now in Public Preview. The gateway sends serverless traffic into your own VNet, where your private endpoint and private DNS carry it to Aura. It replaces the private endpoint rule, not the NCC. See [Private Network Gateway setup](setup-private-network-gateway.md).
+
 ### Why a REST API call for the private endpoint rule
 
 The account console UI for private endpoint rules assumes an Azure-native resource. It asks for a Destination Azure resource ID and a sub-resource ID. These are the resource's ARM ID and its group ID. This works for first-party Azure services such as Storage, Key Vault, and SQL. Microsoft publishes a known list of sub-resource types for those services.

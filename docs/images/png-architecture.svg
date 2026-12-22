@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" role="img">
+  <title>Databricks Serverless to Neo4j Aura through a Private Network Gateway and a private endpoint in your VNet</title>
+  <defs><marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8A8A8A"/></marker><marker id="arrow-dark" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5C6470"/></marker><marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#C42B12"/></marker><marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2E6DB4"/></marker><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#1a1a1a" flood-opacity="0.10"/></filter></defs>
+  <rect x="10" y="10" width="1180" height="380" rx="16" fill="#FFFFFF" stroke="#E7E4DB" stroke-width="1" filter="url(#sh)"/>
+  <rect x="1100" y="34" width="10" height="10" rx="2" fill="#2E6DB4"/><text x="1118" y="43" font-size="12" fill="#16233A">Neo4j</text><rect x="993" y="34" width="10" height="10" rx="2" fill="#E1503A"/><text x="1011" y="43" font-size="12" fill="#16233A">Databricks</text><rect x="868" y="34" width="10" height="10" rx="2" fill="#8A8A8A"/><text x="886" y="43" font-size="12" fill="#16233A">Azure / customer</text>
+
+  <!-- Databricks-managed panel -->
+  <rect x="40" y="64" width="250" height="260" rx="16" fill="#FFFFFF" stroke="#E7E4DB" stroke-width="1" filter="url(#sh)"/>
+  <path d="M40,104 V78 a14,14 0 0 1 14,-14 H276 a14,14 0 0 1 14,14 V104 Z" fill="#E1503A"/>
+  <path d="M60,79 L65,84 L60,89 L55,84 Z" fill="#FFFFFF"/>
+  <text x="76" y="89" font-size="14.5" fill="#FFFFFF" font-weight="bold">Databricks-managed</text>
+  <rect x="60" y="128" width="210" height="90" rx="10" fill="#F1F1EE" stroke="#DAD7CE" stroke-width="1.5"/>
+  <text x="165.0" y="170.5" font-size="13" fill="#16233A" text-anchor="middle" font-weight="bold">Notebook / Job / SQL</text>
+  <text x="165.0" y="190.5" font-size="10" fill="#5C6470" text-anchor="middle">Serverless compute plane</text>
+  <text x="165.0" y="262" font-size="10" fill="#5C6470" text-anchor="middle">NCC attached to the workspace</text>
+  <text x="165.0" y="277" font-size="10" fill="#5C6470" text-anchor="middle">holds the gateway config.</text>
+  <text x="165.0" y="292" font-size="10" fill="#5C6470" text-anchor="middle">No private endpoint rule.</text>
+
+  <!-- Your VNet panel -->
+  <rect x="350" y="64" width="500" height="260" rx="16" fill="#FFFFFF" stroke="#E7E4DB" stroke-width="1" filter="url(#sh)"/>
+  <path d="M350,104 V78 a14,14 0 0 1 14,-14 H836 a14,14 0 0 1 14,14 V104 Z" fill="#8A8A8A"/>
+  <path d="M370,79 L375,84 L370,89 L365,84 Z" fill="#FFFFFF"/>
+  <text x="386" y="89" font-size="14.5" fill="#FFFFFF" font-weight="bold">Your VNet (workspace region)</text>
+  <rect x="380" y="128" width="200" height="90" rx="10" fill="#FDF2EF" stroke="#E1503A" stroke-width="1.5"/>
+  <text x="480.0" y="158.0" font-size="13" fill="#C42B12" text-anchor="middle" font-weight="bold">Private Network Gateway</text>
+  <text x="480.0" y="178.0" font-size="10" fill="#A8776C" text-anchor="middle">dedicated /28 subnet</text>
+  <text x="480.0" y="193.0" font-size="10" fill="#A8776C" text-anchor="middle">delegated to</text>
+  <text x="480.0" y="208.0" font-size="10" fill="#A8776C" text-anchor="middle">Microsoft.Databricks/workspaces</text>
+  <path d="M583,173 H617" fill="none" stroke="#5C6470" stroke-width="1.8" marker-end="url(#arrow-dark)"/>
+  <text x="600" y="164" font-size="10" fill="#16233A" text-anchor="middle">7687</text>
+  <rect x="620" y="128" width="200" height="90" rx="10" fill="#F1F1EE" stroke="#DAD7CE" stroke-width="1.5"/>
+  <text x="720.0" y="163.0" font-size="13" fill="#16233A" text-anchor="middle" font-weight="bold">Private endpoint</text>
+  <text x="720.0" y="183.0" font-size="10" fill="#5C6470" text-anchor="middle">your subscription, approved in Aura</text>
+  <text x="720.0" y="198.0" font-size="10" fill="#5C6470" text-anchor="middle">reused from the Private Link setup</text>
+  <path d="M480,221 V243" fill="none" stroke="#8A8A8A" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arrow-gray)"/>
+  <text x="490" y="236" font-size="10" fill="#5C6470">resolves with Azure-provided DNS</text>
+  <rect x="380" y="246" width="440" height="58" rx="10" fill="#EEF1F5" stroke="#C3CAD3" stroke-width="1"/>
+  <text x="600.0" y="268" font-size="12" fill="#16233A" text-anchor="middle" font-weight="bold">Private DNS zones linked to the VNet</text>
+  <text x="600.0" y="290" font-size="11.5" fill="#2E3540" text-anchor="middle" font-family="Menlo, monospace">databases.neo4j.io  ·  &lt;orch&gt;.neo4j.io  →  endpoint IP</text>
+
+  <!-- Neo4j-managed panel -->
+  <rect x="910" y="64" width="250" height="260" rx="16" fill="#FFFFFF" stroke="#E7E4DB" stroke-width="1" filter="url(#sh)"/>
+  <path d="M910,104 V78 a14,14 0 0 1 14,-14 H1146 a14,14 0 0 1 14,14 V104 Z" fill="#2E6DB4"/>
+  <path d="M930,79 L935,84 L930,89 L925,84 Z" fill="#FFFFFF"/>
+  <text x="946" y="89" font-size="14.5" fill="#FFFFFF" font-weight="bold">Neo4j-managed</text>
+  <rect x="930" y="128" width="210" height="90" rx="10" fill="#EAF1FA" stroke="#2E6DB4" stroke-width="1.6"/>
+  <text x="1035.0" y="163.0" font-size="13" fill="#1F4F8A" text-anchor="middle" font-weight="bold">Aura PLS</text>
+  <text x="1035.0" y="183.0" font-size="10" fill="#5E7FA8" text-anchor="middle">routes by TLS SNI</text>
+  <text x="1035.0" y="198.0" font-size="10" fill="#5E7FA8" text-anchor="middle">to the instance</text>
+  <path d="M1035,221 V243" fill="none" stroke="#2E6DB4" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+  <rect x="930" y="246" width="210" height="58" rx="10" fill="#EAF1FA" stroke="#2E6DB4" stroke-width="1.6"/>
+  <text x="1035.0" y="271" font-size="13" fill="#1F4F8A" text-anchor="middle" font-weight="bold">Neo4j Aura VDC</text>
+  <text x="1035.0" y="290" font-size="10" fill="#5E7FA8" text-anchor="middle">terminates TLS</text>
+
+  <!-- Serverless to gateway -->
+  <path d="M273,173 H377" fill="none" stroke="#C42B12" stroke-width="1.8" marker-end="url(#arrow-red)"/>
+  <text x="320" y="158" font-size="10.5" fill="#16233A" text-anchor="middle" font-weight="bold">managed</text>
+  <text x="320" y="171" font-size="10.5" fill="#16233A" text-anchor="middle" font-weight="bold">gateway</text>
+  <text x="320" y="192" font-size="10" fill="#5C6470" text-anchor="middle">encrypted</text>
+
+  <!-- Endpoint to Aura -->
+  <path d="M823,173 H927" fill="none" stroke="#5C6470" stroke-width="2" marker-end="url(#arrow-dark)"/>
+  <text x="880" y="150" font-size="10.5" fill="#16233A" text-anchor="middle" font-weight="bold">Azure</text>
+  <text x="880" y="163" font-size="10.5" fill="#16233A" text-anchor="middle" font-weight="bold">backbone</text>
+  <text x="880" y="192" font-size="10" fill="#5C6470" text-anchor="middle">Private Link</text>
+
+  <rect x="40" y="340" width="1120" height="38" rx="10" fill="#EEF1F5" stroke="#C3CAD3" stroke-width="1"/>
+  <text x="600.0" y="365" font-size="13" fill="#2E3540" text-anchor="middle" font-family="Menlo, monospace">Bolt+TLS (port 7687)  ·  serverless → your VNet → Private Link  ·  no public internet</text>
+</svg>

@@ -18,7 +18,7 @@
 #
 # Required: NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD
 # Optional: NEO4J_DATABASE (defaults to neo4j)
-#           ROUTING_HOST (stored as routing_host, for the debug DNS cell in notebook 01)
+#           ROUTING_HOST (stored as routing_host, for the 00_debug_dns notebook)
 # Workspace: WORKSPACE_PROFILE (a Databricks CLI profile), or DATABRICKS_HOST
 #            and DATABRICKS_TOKEN
 

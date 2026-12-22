@@ -7,7 +7,7 @@
 # MAGIC 2. Batch UNWIND MERGE into Neo4j (idempotent)
 # MAGIC 3. Query Neo4j and persist results back to Delta
 # MAGIC
-# MAGIC **Prerequisites:** run `01_validate_connectivity.py` first to confirm the private path works.
+# MAGIC **Prerequisites:** run `01_validate_connectivity.ipynb` first to confirm the private path works.
 
 # COMMAND ----------
 

@@ -4,6 +4,8 @@ This guide creates the Databricks side of the private path by hand: an NCC, a pr
 
 Use this path when the consumer is **Azure Databricks Serverless**. Serverless compute lives in Databricks-managed subscriptions, so the only supported private-network path is an NCC plus a private endpoint rule. Databricks creates and manages the private endpoint and its DNS. For classic Databricks, AKS, ADF, or jump VMs, see [Private Link manual setup](setup-private-link-manual.md).
 
+A Private Network Gateway in the same NCC is a preview alternative to the private endpoint rule. It routes serverless traffic through your VNet and reuses the Private Link endpoint and DNS. See [Private Network Gateway setup](setup-private-network-gateway.md).
+
 See the [NCC screenshots](../screenshots/README.md#ncc-stack-path), numbered 09 to 13, for the validated run. They show the Databricks-managed subscription IDs in the Aura allow-list, the accepted PLS alias, and the private endpoint rule in `ESTABLISHED` with its domain names.
 
 Each step shows the Databricks CLI command first. The console or REST alternative follows where one exists.
@@ -259,25 +261,31 @@ The notebooks read Neo4j credentials from a secret scope named `neo4j` in the wo
 
 ### Upload the notebooks
 
-Run this from the repository root. It copies the four notebooks into `/Users/<your-user-name>/neo4j-privatelink` in the workspace. The snippet reads `WORKSPACE_PROFILE` from your shell, as loaded in [Step 0](#step-0-sign-in-and-collect-your-values):
+Run this from the repository root. It copies the notebooks into `/Users/<your-user-name>/neo4j-privatelink` in the workspace. The snippet reads `WORKSPACE_PROFILE` from your shell, as loaded in [Step 0](#step-0-sign-in-and-collect-your-values):
 
 ```bash
 : "${WORKSPACE_PROFILE:?WORKSPACE_PROFILE is not set}"
 export NOTEBOOK_DIR="/Users/$(databricks --profile "$WORKSPACE_PROFILE" current-user me -o json | jq -r .userName)/neo4j-privatelink"
 databricks --profile "$WORKSPACE_PROFILE" workspace mkdirs "$NOTEBOOK_DIR"
-for f in ncc-notebooks/0*.py; do
-  databricks --profile "$WORKSPACE_PROFILE" workspace import "$NOTEBOOK_DIR/$(basename "$f" .py)" \
-    --file "$f" --format SOURCE --language PYTHON --overwrite
+for f in ncc-notebooks/0*; do
+  case "$f" in
+    *.ipynb) format=(--format JUPYTER) ;;
+    *) format=(--format SOURCE --language PYTHON) ;;
+  esac
+  name="$(basename "$f")"
+  databricks --profile "$WORKSPACE_PROFILE" workspace import "$NOTEBOOK_DIR/${name%.*}" \
+    --file "$f" "${format[@]}" --overwrite
 done
 ```
 
 ### Run the validation notebook
 
-Open the `neo4j-privatelink` folder in the workspace. Attach each notebook to serverless compute before you run it. There are four, and you run them in number order, starting with 01:
+Open the `neo4j-privatelink` folder in the workspace. Attach each notebook to serverless compute before you run it. Run `01` to `04` in number order. Run `00` only when something fails:
 
 | Notebook | What it does |
 |----------|--------------|
-| [`01_validate_connectivity`](../ncc-notebooks/01_validate_connectivity.py) | Checks the private path: DNS and a Bolt connection |
+| [`00_debug_dns`](../ncc-notebooks/00_debug_dns.ipynb) | Optional DNS diagnostics |
+| [`01_validate_connectivity`](../ncc-notebooks/01_validate_connectivity.ipynb) | Checks the private path: DNS, TCP and a Bolt query |
 | [`02_delta_to_neo4j`](../ncc-notebooks/02_delta_to_neo4j.py) | A Delta table round trip |
 | [`03_serverless_push_pull_demo`](../ncc-notebooks/03_serverless_push_pull_demo.py) | A small push and pull demo |
 | [`04_smoke_test`](../ncc-notebooks/04_smoke_test.py) | A fuller end-to-end test with 100 sample rows |
@@ -288,7 +296,7 @@ The notebooks install a driver resolver for the routing hosts, so they pass with
 
 #### Notebook 01: validate connectivity
 
-[ncc-notebooks/01_validate_connectivity.py](../ncc-notebooks/01_validate_connectivity.py) checks the private path. It resolves the Aura host, asserts the address is private, and then runs the Bolt connectivity check. Click **Run all**.
+[ncc-notebooks/01_validate_connectivity.ipynb](../ncc-notebooks/01_validate_connectivity.ipynb) checks the private path. It resolves the Aura host, asserts the address is private, opens the Bolt port, and runs a Bolt query. Click **Run all**.
 
 #### Notebook 02: Delta to Neo4j
 
@@ -304,7 +312,7 @@ The notebooks install a driver resolver for the routing hosts, so they pass with
 
 ### Debug DNS (optional)
 
-Run the first code cell, Debug DNS, of [ncc-notebooks/01_validate_connectivity.py](../ncc-notebooks/01_validate_connectivity.py) only if a notebook fails and you need to see which hostname is not resolving privately. The cell prints an environment block, then four checks. It resolves each host and labels it `private` or `PUBLIC`, with the resolver error code when the lookup fails. It resolves control hosts, queries DNS directly with `dnspython`, and tests TCP to a public IP. It does not affect the pass or fail result of the notebook.
+Run the first code cell of [ncc-notebooks/00_debug_dns.ipynb](../ncc-notebooks/00_debug_dns.ipynb) only if a notebook fails and you need to see which hostname is not resolving privately. The cell prints an environment block, then four checks. It resolves each host and labels it `private` or `PUBLIC`, with the resolver error code when the lookup fails. It resolves control hosts, queries DNS directly with `dnspython`, and tests TCP to a public IP. It does not change the result of notebook 01.
 
 Check 3 needs `dnspython`, which the install cell adds. Run the cell once, and run it again after the install cell has finished to get check 3. For the Databricks CLI checks of the NCC itself, see [TROUBLESHOOTING.md](../TROUBLESHOOTING.md).
 
@@ -407,6 +415,25 @@ Each call prints its response, and the guard lines stop the script from carrying
 ### What the NCC does not cover
 
 The NCC adds a private path to Aura. It does not block other outbound traffic from serverless compute. A serverless egress policy in restricted access mode does that, and this guide does not create one. If you add one, allow the Aura hostnames and the hosts your notebooks need, such as PyPI for `%pip install`.
+
+### Can I use my own firewall instead of the default NAT gateway?
+
+An NCC alone cannot do this. Serverless compute leaves through Databricks-managed egress in Databricks' subscriptions, and you cannot attach your own route table, Azure Firewall, or NAT gateway to it. The NCC private endpoint rule in this guide only carries the Aura hostnames. All other outbound traffic still takes the default path.
+
+You have two options, depending on what the customer wants.
+
+| Goal | Option | Notes |
+|---|---|---|
+| Inspect or filter serverless egress with your own Azure Firewall or another appliance | Add a [Private Network Gateway](setup-private-network-gateway.md) to the NCC with `traffic_mode` set to `ALL_TRAFFIC`. Point the route table on the gateway subnet at your firewall. | Public Preview. Needs a VNet in the workspace region. Billed by bandwidth tier. |
+| Only restrict which destinations serverless can reach, with no appliance | A serverless egress policy in restricted access mode, with an FQDN allow list | Databricks enforces it. It gives you no packet inspection and no logs in your own network. |
+
+Keep these limits in mind with the gateway:
+
+- A private endpoint rule wins over the gateway. Aura traffic keeps using the NCC rule if one exists, so it does not pass through your firewall. To send Aura traffic through your VNet and firewall, remove the rule and use the gateway path.
+- Azure Storage traffic (`blob` and `dfs`) always uses the service endpoint path and bypasses the gateway.
+- In `ALL_TRAFFIC` mode with a restricted egress policy, you must still allow each destination in the policy.
+
+The gateway fits when the customer's goal is to put serverless egress behind an existing hub firewall. If they only want a fixed source IP or an allow list, the egress policy is less to run.
 
 ## What's next
 

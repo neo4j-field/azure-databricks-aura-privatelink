@@ -27,22 +27,7 @@ This guide uses **PNG** as short for Private Network Gateway.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph DBX["Databricks-managed serverless plane"]
-    SL["Serverless notebook / job / SQL"]
-  end
-  subgraph VNET["Your VNet (workspace region)"]
-    GW["PNG subnet /28<br/>delegated to Microsoft.Databricks/workspaces"]
-    PE["Private endpoint subnet<br/>PE to Aura PLS"]
-    DNS["Private DNS zones<br/>databases.neo4j.io<br/>&lt;orch&gt;.neo4j.io"]
-  end
-  AURA["Neo4j Aura<br/>Private Link Service"]
-  SL -- "managed gateway<br/>(encrypted)" --> GW
-  GW -- "Azure-provided DNS<br/>reads linked zones" --> DNS
-  GW -- "TCP 7687" --> PE
-  PE -- "Azure backbone" --> AURA
-```
+![Architecture diagram. A serverless notebook, job or SQL warehouse in the Databricks-managed subscription reaches a Private Network Gateway in a delegated /28 subnet of your VNet. The gateway resolves databases.neo4j.io and the orch routing-host zone through private DNS zones linked to the VNet, then connects on port 7687 to your private endpoint. The private endpoint reaches the Aura Private Link Service and the Aura instance over the Azure backbone. No traffic crosses the public internet.](images/png-architecture.svg)
 
 1. You delegate a small subnet in your VNet to Databricks. Databricks injects the gateway into it. You run no VMs or load balancers.
 2. You create the gateway inside an NCC and attach the NCC to the workspace.

@@ -50,6 +50,7 @@ Pick the row that matches **what reaches Aura**, then the column that matches **
 |-----------------|--------|-----------|
 | **Databricks Serverless** (NCC) | [NCC manual setup](docs/setup-ncc-manual.md) | [NCC Terraform setup](docs/setup-ncc-terraform.md) |
 | **Your VNet**: classic Databricks, AKS, ADF, jump VMs (Private Link) | [Private Link manual setup](docs/setup-private-link-manual.md) | [Private Link Terraform setup](docs/setup-private-link-terraform.md) |
+| **Databricks Serverless** through your VNet (Private Network Gateway, preview) | [Private Network Gateway setup](docs/setup-private-network-gateway.md) | [Terraform section](docs/setup-private-network-gateway.md#terraform) |
 
 - **NCC, manual.** The Databricks CLI or REST steps, with a console alternative where one exists. Start here to understand each step.
 - **NCC, Terraform.** `scripts/automate.py` runs Terraform, polls the endpoint rule to `ESTABLISHED`, restarts warehouses, loads the `neo4j` secret scope, and runs the validation notebook. Recommended for the NCC demo.
@@ -60,6 +61,7 @@ Pick the row that matches **what reaches Aura**, then the column that matches **
 
 - **Private Link, manual.** The Azure CLI creates the private endpoint and the private DNS. [`scripts/private_link.py`](scripts/private_link.py) runs the same commands, and `--dry-run` shows what it would change.
 - **Private Link, Terraform.** The [`azure-private-endpoint`](infra/terraform/azure-private-endpoint/) stack creates the private endpoint and DNS. See [infra/terraform/README.md](infra/terraform/README.md) for which stack to pick.
+- **Private Network Gateway.** Serverless traffic enters your VNet through a Databricks-managed gateway and uses the Private Link endpoint and DNS. It replaces the NCC private endpoint rule. The feature is in Public Preview on Azure, and this guide has not been validated end to end.
 
 The guides call the two paths NCC and Private Link. The Terraform folders for them are the **NCC stack** (`databricks-ncc`) and the **Private Endpoint stack** (`azure-private-endpoint`).
 
@@ -125,6 +127,7 @@ More detail is in [Architecture](docs/architecture.md#routing-hosts-on-both-path
 │   ├── setup-ncc-terraform.md                      # NCC setup with Terraform and scripts/automate.py
 │   ├── setup-private-link-manual.md                # Private Endpoint and DNS setup by hand with the Azure CLI
 │   ├── setup-private-link-terraform.md             # Private Endpoint and DNS setup with Terraform
+│   ├── setup-private-network-gateway.md            # Serverless through a Private Network Gateway (preview, unvalidated)
 │   ├── shared/                                     # Steps common to every setup path
 │   │   ├── aura-console-steps.md                   # Aura provisioning, allow-list, approval, public access
 │   │   └── private-dns-central.md                  # Private DNS ownership and central hub DNS for Private Link
@@ -140,7 +143,8 @@ More detail is in [Architecture](docs/architecture.md#routing-hosts-on-both-path
 │   │   └── suggest-improvements.md                 # Suggested improvements
 │   └── images/                                     # SVG diagrams and screenshots used in the docs
 ├── ncc-notebooks/                                  # Notebooks for the NCC path (serverless compute)
-│   ├── 01_validate_connectivity.py                 # Generic DNS + Bolt sanity check
+│   ├── 00_debug_dns.ipynb                          # Optional DNS diagnostics
+│   ├── 01_validate_connectivity.ipynb              # Generic DNS + Bolt sanity check
 │   ├── 02_delta_to_neo4j.py                        # Round-trip: Delta -> Neo4j -> Delta
 │   ├── 03_serverless_push_pull_demo.py             # Small push/pull demo over PrivateLink (synthetic customers)
 │   └── 04_smoke_test.py                            # End-to-end PrivateLink smoke test with write and read-back

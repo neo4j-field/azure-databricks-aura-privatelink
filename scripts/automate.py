@@ -39,7 +39,7 @@ Usage:
 
 `run` flags:
   --no-apply                Skip `terraform apply`; only read `terraform output -json`.
-  --notebook PATH           Validation notebook (default: ncc-notebooks/01_validate_connectivity.py).
+  --notebook PATH           Validation notebook (default: ncc-notebooks/01_validate_connectivity.ipynb).
   --poll-timeout N          Seconds to wait for the rule to reach ESTABLISHED (default: 600).
   --poll-interval N         Seconds between rule status polls (default: 15).
   --run-timeout N           Minutes to wait for the validation run to finish (default: 30).
@@ -68,7 +68,7 @@ from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TERRAFORM_DIR = REPO_ROOT / "infra" / "terraform" / "databricks-ncc"
-DEFAULT_NOTEBOOK = REPO_ROOT / "ncc-notebooks" / "01_validate_connectivity.py"
+DEFAULT_NOTEBOOK = REPO_ROOT / "ncc-notebooks" / "01_validate_connectivity.ipynb"
 WORKSPACE_NOTEBOOK_DIR = "/Shared/aura-privatelink"
 
 SECRET_SCOPE = "neo4j"
@@ -393,11 +393,16 @@ def import_notebook(workspace_client, local_path: Path) -> str:
     info(f"Importing {local_path.name} -> {remote_path} (overwrite)")
     workspace_client.workspace.mkdirs(WORKSPACE_NOTEBOOK_DIR)
     content = base64.b64encode(local_path.read_bytes()).decode("ascii")
+    # A Jupyter file names its own language. A .py source file does not.
+    if local_path.suffix == ".ipynb":
+        import_format, language = ImportFormat.JUPYTER, None
+    else:
+        import_format, language = ImportFormat.SOURCE, Language.PYTHON
     workspace_client.workspace.import_(
         path=remote_path,
         content=content,
-        format=ImportFormat.SOURCE,
-        language=Language.PYTHON,
+        format=import_format,
+        language=language,
         overwrite=True,
     )
     return remote_path

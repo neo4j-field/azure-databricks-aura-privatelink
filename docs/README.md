@@ -8,6 +8,7 @@ Pick the guide that matches what reaches Aura and how you want to run it.
 |-----------------|--------|-----------|
 | **Databricks Serverless** (NCC) | [NCC manual setup](setup-ncc-manual.md) | [NCC Terraform setup](setup-ncc-terraform.md) |
 | **Your VNet** (Private Link) | [Private Link manual setup](setup-private-link-manual.md) | [Private Link Terraform setup](setup-private-link-terraform.md) |
+| **Databricks Serverless** through your VNet (Private Network Gateway, preview) | [Private Network Gateway setup](setup-private-network-gateway.md) | [Terraform section](setup-private-network-gateway.md#terraform) |
 
 Every guide ends with the same follow-up steps: validate connectivity, close the public endpoint, teardown, and what's next. The NCC guides and the Private Link Terraform guide give each step its own section. The Private Link manual guide groups them under [Databricks setup and validation](setup-private-link-manual.md#databricks-setup-and-validation), with an extra step to add routing-host records.
 

@@ -1,6 +1,6 @@
 # Troubleshooting the NCC connection with the Databricks CLI
 
-Use this guide when `ncc-notebooks/01_validate_connectivity.py` fails and the Aura host does not resolve from Azure Databricks serverless compute. Every check here uses only the `databricks` CLI against the account console. You do not need the account console UI, curl, or Terraform.
+Use this guide when `ncc-notebooks/01_validate_connectivity.ipynb` fails and the Aura host does not resolve from Azure Databricks serverless compute. Every check here uses only the `databricks` CLI against the account console. You do not need the account console UI, curl, or Terraform.
 
 ## What the symptom means
 
@@ -164,11 +164,11 @@ NCC changes take about 10 minutes to propagate. Sessions that started earlier ke
 
 ## Step 6: Run the notebook again
 
-Run `ncc-notebooks/01_validate_connectivity.py` again. If any step fails, run the first cell, **Debug DNS (optional, run first)**, and use the table below. That cell needs no other cell, so you can run it on its own. Check 3 needs `dnspython`, which the install cell adds. Run the debug cell once, and run it again after the install cell has finished to get check 3.
+Run `ncc-notebooks/01_validate_connectivity.ipynb` again. If any step fails, run the first code cell of `ncc-notebooks/00_debug_dns.ipynb` and use the table below. That cell needs no other cell, so you can run it on its own. Check 3 needs `dnspython`, which the install cell adds. Run the debug cell once, and run it again after the install cell has finished to get check 3.
 
 | Debug cell output | Meaning | What to check |
 |-------------------|---------|---------------|
-| Check 1 shows `<host> -> <private IP> (private)` | DNS works. | Run the notebook from the top. |
+| Check 1 shows `<host> -> <private IP> (private)` | DNS works. | Run `01_validate_connectivity` again. |
 | Check 1 shows a PUBLIC IP | The rule does not cover the host, or the compute is stale. | Step 4 and Step 5. |
 | Check 1 shows `UNRESOLVED` with `name not found` | The resolver answered that the name does not exist. | Step 4, and check that `AURA_PRIVATE_HOSTNAME` has no typo. |
 | Check 1 shows `UNRESOLVED` with `DNS timed out or is blocked` | The resolver did not answer. | Check 2 and check 4 below, then the serverless network policy. |
@@ -197,7 +197,7 @@ databricks --profile "$ACCOUNT_PROFILE" account network-connectivity \
 
 Add these items:
 
-- The full output of every cell in `01_validate_connectivity.py`, including the debug cell.
+- The full output of every cell in `01_validate_connectivity.ipynb` and `00_debug_dns.ipynb`.
 - The Aura private endpoint state from the Aura console, `Pending` or `Approved`.
 - The time of the last NCC change and the time you restarted serverless compute.
 - Any workspace network policy that restricts serverless egress.
